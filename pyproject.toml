@@ -1,19 +1,40 @@
 [project]
-name = "amle-project-book-rag"
-version = "0.1.0"
-requires-python = ">=3.13.17"
+name = "book-rag"
+version = "1.2.0"
+description = "Conversational RAG over classic Project Gutenberg books: Streamlit web app and CLI."
+readme = "README.md"
+requires-python = ">=3.11"
 dependencies = [
+    "chromadb>=1.5.9",
     "colorama>=0.4.6",
     "langchain-chroma>=1.1.0",
     "langchain-core>=1.7.3",
     "langchain-groq>=1.1.3",
-    "langchain-huggingface>=1.2.3",
     "langchain-text-splitters>=1.1.3",
     "python-dotenv>=1.2.4",
-    "sentence-transformers>=6.2.0",
+    "streamlit>=1.67.0",
 ]
 
 [dependency-groups]
 dev = [
-    "ipykernel>=7.4.0",
+    "pytest>=8.0",
+    "ruff>=0.8",
 ]
+# The exploration notebook embeds with sentence-transformers (PyTorch).
+# Install with: uv sync --group notebook
+notebook = [
+    "ipykernel>=7.4.0",
+    "langchain-huggingface>=1.2.3",
+    "sentence-transformers>=6.2.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 110
+extend-exclude = ["*.ipynb"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
