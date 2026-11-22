@@ -1,157 +1,116 @@
-"""Conversational Book RAG with Chat History and Token Usage Tracking."""
+"""Terminal chat with one or several books.
 
-import re
-from pathlib import Path
+Examples:
+    uv run python rag_cli.py                      # The Wonderful Wizard of Oz
+    uv run python rag_cli.py --books oz sherlock  # search two books
+    uv run python rag_cli.py --books all          # search the whole library
+"""
+
+import argparse
+import os
+import sys
+
 from colorama import Fore, Style, just_fix_windows_console
 from dotenv import load_dotenv
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 
-from langchain_chroma import Chroma
-from langchain_core.documents import Document
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
-from langchain_groq import ChatGroq
-from langchain_huggingface import HuggingFaceEmbeddings
-from langchain_text_splitters import RecursiveCharacterTextSplitter
+from book_rag.catalog import BOOKS, Book, get_book
+from book_rag.chat import AVAILABLE_MODELS, DEFAULT_MODEL, BookChat, trim_history
+from book_rag.store import BookStore
 
-just_fix_windows_console()
-load_dotenv()
 
-BOOK_FILE = "adventures_of_pinocchio_collodi.txt"
-PERSIST_DIR = "chroma_db"
-
-# init Chroma
-embeddings = HuggingFaceEmbeddings(model_name="sentence-transformers/all-MiniLM-L6-v2")
-vectorstore = Chroma(
-    collection_name="gutenberg_rag",
-    embedding_function=embeddings,
-    persist_directory=PERSIST_DIR,
-)
-
-if vectorstore._collection.count() == 0:
-    print(Fore.YELLOW + f"Vector store is empty. Embedding {BOOK_FILE}..." + Style.RESET_ALL)
-    raw_text = (Path("data") / BOOK_FILE).read_text(encoding="utf-8")
-
-    pattern = r"\*\*\* START OF THE PROJECT GUTENBERG EBOOK .*?\*\*\*(.*?)\*\*\* END OF THE PROJECT GUTENBERG EBOOK"
-    match = re.search(pattern, raw_text, re.DOTALL)
-    body = match.group(1).strip() if match else raw_text
-    paragraphs = [re.sub(r"\s*\n\s*", " ", p).strip() for p in body.split("\n\n")]
-    cleaned_text = "\n\n".join(p for p in paragraphs if p)
-
-    doc = Document(
-        page_content=cleaned_text,
-        metadata={"source": BOOK_FILE, "title": "The Adventures of Pinocchio", "author": "Carlo Collodi"},
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Ask questions about classic books.")
+    parser.add_argument(
+        "--books",
+        nargs="+",
+        default=["oz"],
+        metavar="SLUG",
+        help=f"Books to search, or 'all'. Choices: {', '.join(b.slug for b in BOOKS)}",
     )
-
-    splitter = RecursiveCharacterTextSplitter(chunk_size=700, chunk_overlap=100, add_start_index=True)
-    chunks = splitter.split_documents([doc])
-
-    chunk_ids = [f"{BOOK_FILE}-{i}" for i in range(len(chunks))]
-    vectorstore.add_documents(documents=chunks, ids=chunk_ids)
-    print(Fore.GREEN + f"Indexed {len(chunks)} chunks successfully." + Style.RESET_ALL)
-
-retriever = vectorstore.as_retriever(search_kwargs={"k": 4})
-
-# initLLM (Groq)
-llm = ChatGroq(model="openai/gpt-oss-20b", temperature=0)
+    parser.add_argument("--model", default=DEFAULT_MODEL, choices=AVAILABLE_MODELS)
+    parser.add_argument("-k", type=int, default=4, help="Passages retrieved per question")
+    parser.add_argument("--reindex", action="store_true", help="Embed the selected books again")
+    return parser.parse_args()
 
 
-def rephrase_question(user_question: str, history: list) -> tuple[str, int, int]:
-    """Rephrases the question considering the context of the dialog history."""
-    system_instruction = SystemMessage(
-        content=(
-            "Given a chat history and the latest user question which might reference context in the chat history, "
-            "formulate a standalone question that can be understood without the chat history. "
-            "Do NOT answer the question, just reformulate it if needed and otherwise return it as is."
+def resolve_books(slugs: list[str]) -> list[Book]:
+    if "all" in slugs:
+        return list(BOOKS)
+    return [get_book(slug) for slug in slugs]
+
+
+def dim(text: str) -> str:
+    return Style.DIM + text + Style.RESET_ALL
+
+
+def main() -> None:
+    just_fix_windows_console()
+    load_dotenv()
+    args = parse_args()
+
+    api_key = os.getenv("GROQ_API_KEY")
+    if not api_key:
+        sys.exit("GROQ_API_KEY is not set. Copy .env.example to .env and add your key.")
+
+    try:
+        books = resolve_books(args.books)
+    except ValueError as error:
+        sys.exit(str(error))
+
+    store = BookStore()
+    for book in books:
+        if not args.reindex and store.is_indexed(book):
+            continue
+        store.index_book(
+            book,
+            progress=lambda done, total, b=book: print(
+                Fore.YELLOW + f"\rEmbedding {b.title}: {done}/{total}" + Style.RESET_ALL, end=""
+            ),
         )
-    )
-    # Assembling: system prompt + history + new question
-    prompt_messages = [system_instruction] + history + [HumanMessage(content=user_question)]
-    
-    response = llm.invoke(prompt_messages)
-    standalone_query = response.content.strip()
-    
-    usage = response.response_metadata.get("token_usage", {})
-    return standalone_query, usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0)
+        print()
 
+    chat = BookChat(store, api_key=api_key, model=args.model)
+    titles = ", ".join(book.title for book in books)
+    print(Fore.CYAN + f"=== Book RAG: {titles} ===" + Style.RESET_ALL)
+    print("Ask a question (type 'quit' to exit).\n")
 
-def answer_question(user_question: str, context: str, history: list) -> tuple[str, int, int]:
-    """Generates a response based on the passages found."""
-    system_prompt = SystemMessage(
-        content=(
-            "You are a library reading companion. Answer the user question using ONLY the provided book passages below.\n"
-            "If the answer cannot be found in the passages, you MUST state: "
-            "'I cannot find the answer in the provided passages of the book.'\n"
-            "Do not invent facts or use outside knowledge.\n\n"
-            f"Passages:\n{context}"
-        )
-    )
-    prompt_messages = [system_prompt] + history + [HumanMessage(content=user_question)]
-    
-    response = llm.invoke(prompt_messages)
-    usage = response.response_metadata.get("token_usage", {})
-    return response.content, usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0)
-
-
-def main():
-    print(Fore.CYAN + "=== Conversational Book RAG: The Adventures of Pinocchio ===" + Style.RESET_ALL)
-    print("Ask questions about the book (type 'quit' to exit).\n")
-
-    chat_history = []
-
+    history: list[BaseMessage] = []
     while True:
         try:
-            user_input = input(Fore.CYAN + "Question: " + Style.RESET_ALL).strip()
+            question = input(Fore.CYAN + "Question: " + Style.RESET_ALL).strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            break
+        if not question:
+            continue
+        if question.lower() in ("quit", "exit", "q"):
+            break
 
-            if not user_input:
-                continue
+        try:
+            turn = chat.ask(question, books, history=history, k=args.k)
+            if turn.search_query != question:
+                print(dim(f"  [Searched for: {turn.search_query}]"))
 
-            if user_input.lower() in ("quit", "exit", "q"):
-                print(Fore.CYAN + "Goodbye!" + Style.RESET_ALL)
-                break
+            print("\n" + Fore.GREEN + "Answer:" + Style.RESET_ALL)
+            for piece in turn.answer:
+                print(Fore.GREEN + piece + Style.RESET_ALL, end="", flush=True)
+            print("\n\n" + dim("Passages used:"))
+            for i, passage in enumerate(turn.passages, start=1):
+                snippet = passage.text.replace("\n", " ")[:150]
+                print(dim(f"  [{i}] {passage.book.short_title}, {passage.position:.0%} in: {snippet}..."))
 
-            total_prompt_tokens = 0
-            total_completion_tokens = 0
+            usage = turn.usage
+            print(
+                Fore.YELLOW + f"\n[Tokens: input {usage.input} | output {usage.output} | total {usage.total}]"
+            )
+            print(Style.RESET_ALL + "-" * 70)
 
-            # If there is a conversation history, we contextualize the question.
-            if chat_history:
-                query_to_search, p_tok, c_tok = rephrase_question(user_input, chat_history)
-                total_prompt_tokens += p_tok
-                total_completion_tokens += c_tok
-                print(Style.DIM + f"  [Contextualized query: {query_to_search}]" + Style.RESET_ALL)
-            else:
-                query_to_search = user_input
+            history = trim_history([*history, HumanMessage(question), AIMessage(turn.answer.text)])
+        except Exception as error:
+            print(Fore.RED + f"\nError: {error}" + Style.RESET_ALL)
 
-            # Searching for relevant excerpts from the book
-            docs = retriever.invoke(query_to_search)
-            context = "\n\n---\n\n".join([d.page_content for d in docs])
-
-            # Generating response
-            answer, p_tok, c_tok = answer_question(user_input, context, chat_history)
-            total_prompt_tokens += p_tok
-            total_completion_tokens += c_tok
-
-            # Outputting the answer
-            print("\n" + Fore.GREEN + f"Answer:\n{answer}" + Style.RESET_ALL)
-
-            # Displaying the passages used
-            print("\n" + Style.DIM + "Passages used:" + Style.RESET_ALL)
-            for i, doc in enumerate(docs, start=1):
-                idx = doc.metadata.get("start_index", "N/A")
-                snippet = doc.page_content.replace("\n", " ")[:160]
-                print(Style.DIM + f"  [{i}] (start_index: {idx}) {snippet}..." + Style.RESET_ALL)
-
-            # Counting and outputting the tokens consumed for the entire request
-            total_tokens = total_prompt_tokens + total_completion_tokens
-            print("\n" + Fore.YELLOW + f"[Tokens used: Input: {total_prompt_tokens} | Output: {total_completion_tokens} | Total: {total_tokens}]" + Style.RESET_ALL)
-            print("-" * 70)
-
-            # Preserving history (we keep the last 6 exchanges)
-            chat_history.append(HumanMessage(content=user_input))
-            chat_history.append(AIMessage(content=answer))
-            if len(chat_history) > 6:
-                chat_history = chat_history[-6:]
-
-        except Exception as e:
-            print(Fore.RED + f"\nError: {e}" + Style.RESET_ALL)
+    print(Fore.CYAN + "Goodbye!" + Style.RESET_ALL)
 
 
 if __name__ == "__main__":
