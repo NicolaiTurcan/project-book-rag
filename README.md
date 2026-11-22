@@ -21,6 +21,20 @@ A public library wants a reading companion on its website: readers ask about a b
 
 A plain LLM is a poor fit. It knows famous books only roughly, mixes up details, invents facts about lesser-known titles and never shows its sources. This project uses **retrieval-augmented generation (RAG)**: it first finds the relevant passages in the book, then lets the model answer **only from those passages**, with inline citations like `[1]` that link the answer to the text. When the book doesn't contain the answer, the model says so instead of guessing.
 
+Real answers from the exploration notebook (*The Adventures of Pinocchio*):
+
+```
+Q: Why is the carpenter called Mastro Cherry?
+A: The carpenter is called Mastro Cherry because his nose was so round, red,
+   and shiny that it resembled a ripe cherry.
+
+Q: What did Geppetto sell to buy Pinocchio an A-B-C book?
+A: Geppetto sold his coat to buy Pinocchio an A-B-C book.
+
+Q: What kind of car does Geppetto drive?
+A: I cannot find the answer in the provided passages of the book.
+```
+
 ## Features
 
 - **A library of eight books.** Chat with one book or search several (or all eight) at once. Passages are tagged with their book, so the model can compare them.
@@ -176,4 +190,4 @@ All books come from [Project Gutenberg](https://www.gutenberg.org/) and are in t
 
 ---
 
-Built by [Nicolai Turcan](https://github.com/NicolaiTurcan) as part of the *Agentic ML Engineering* program.
+Built by [Nicolai Turcan](https://github.com/NicolaiTurcan) during the AI & ML Engineering Bootcamp by neue fische × SPICED.
