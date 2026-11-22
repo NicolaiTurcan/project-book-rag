@@ -36,6 +36,7 @@ CSS = f"""
   font-weight: 600; opacity: .6;
 }}
 .hero-title {{
+  display: inline-block;
   font-family: 'Fraunces', Georgia, serif; font-weight: 700;
   font-size: clamp(2.2rem, 6vw, 3.3rem); line-height: 1.08; margin: .35rem 0 .7rem;
   background: linear-gradient(95deg, {ACCENT} 0%, #B072F5 45%, #F59E0B 100%);
@@ -45,7 +46,7 @@ CSS = f"""
 
 .book-grid {{
   display: grid; gap: .7rem; margin: .4rem 0 1.4rem;
-  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
 }}
 .book-card {{
   border: 1px solid rgba(128,128,128,.22); border-radius: 14px;

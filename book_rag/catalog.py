@@ -107,7 +107,7 @@ BOOKS: tuple[Book, ...] = (
         year=1883,
         kind="Children's novel",
         gutenberg_id=500,
-        emoji="🪵",
+        emoji="🤥",
         sample_questions=(
             "What happens to Pinocchio's nose when he lies?",
             "Why is the carpenter called Mastro Cherry?",
