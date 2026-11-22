@@ -1,160 +1,179 @@
-# Book RAG Project
+# 📚 Book RAG: Ask the Classics
 
-A one-day project with eight books from Project Gutenberg. Every group builds a retrieval-augmented generation (RAG) system for one book with LangChain: clean the text, split it into chunks, store their embeddings in Chroma, and answer questions with `gpt-oss-20b` on Groq, showing the passages of the book that each answer is based on.
+**A conversational reading companion that answers questions about classic books only from the books themselves, and cites the exact passages every answer is based on.**
 
-## Learning Objectives
+[![Open in Streamlit](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://project-book-rag.streamlit.app)
+[![CI](https://github.com/NicolaiTurcan/project-book-rag/actions/workflows/ci.yml/badge.svg)](https://github.com/NicolaiTurcan/project-book-rag/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
+![LangChain](https://img.shields.io/badge/LangChain-1.x-1C3C3C?logo=langchain&logoColor=white)
+![Chroma](https://img.shields.io/badge/vector%20store-Chroma-FF6446)
+![Groq](https://img.shields.io/badge/LLM-gpt--oss%20on%20Groq-F55036)
 
-By the end of this project, you should be able to:
+**▶ Live demo: [project-book-rag.streamlit.app](https://project-book-rag.streamlit.app)**
 
-- Clean a raw Project Gutenberg book with regular expressions, and split it into chunks that keep their position in the book.
-- Store the embeddings of the chunks in a Chroma vector store, and retrieve the passages that are closest to a question.
-- Build a RAG chain with the LangChain Expression Language that answers questions with a language model on Groq, only from the retrieved passages, and returns the passages it used.
-
-## Learning Path
-
-| File | Description |
-|---|---|
-| [**01 - Book RAG Project**](01_book_rag_project.ipynb) | The project: the business problem, the description of the eight books and the task in seven steps. |
-| [**Command-Line Tool**](rag_cli.py) | The last step: turn your RAG system into a tool that answers questions about your book in the terminal. |
-
-### Additional Folders and Files
-
-| File / Folder | Description |
-|---|---|
-| [**Assets**](assets/) | The diagram of the project's steps shown in the notebook, with its Mermaid source in `assets/diagrams/`. |
-| [**Data**](data/) | The eight books as plain text files, exactly as Project Gutenberg distributes them, with a list of their sources in `data/README.md`. |
-| [**.env.example**](.env.example) | The template for your `.env` file with the Groq API key. |
-| [**pyproject.toml**](pyproject.toml) | Project configuration and dependencies. |
-| [**uv.lock**](uv.lock) | Dependency lock file. |
-
-## Books and Groups
-
-Every group works on one book: find your group number in the table below.
-
-| Group | Book | File |
-|---|---|---|
-| Group 1 | The Adventures of Pinocchio | `adventures_of_pinocchio_collodi.txt` |
-| Group 2 | The Adventures of Sherlock Holmes | `adventures_of_sherlock_holmes_doyle.txt` |
-| Group 3 | Antarctic Penguins | `antarctic_penguins_levick.txt` |
-| Group 4 | Climate, Considered Especially in Relation to Man | `climate_in_relation_to_man_ward.txt` |
-| Group 5 | Frankenstein | `frankenstein_shelley.txt` |
-| Group 6 | The Time Machine | `the_time_machine_wells.txt` |
-| Group 7 | Tom Brown's School Days | `tom_browns_school_days_hughes.txt` |
-| Group 8 | The Wonderful Wizard of Oz | `wonderful_wizard_of_oz_baum.txt` |
-
-## Setup
-
-> [!NOTE]
-> Throughout these steps, text in angle brackets like `<repo-name>` is a **placeholder**. Replace it, including the `< >` brackets, with your own value. For example, `cd <repo-name>` becomes `cd my-book-rag-project`.
-
-### 1. Create the Repository from the Template
-
-Click **Use this template** on GitHub.
-
-When creating the repository:
-
-- Set yourself as the **Owner**
-- Choose a repository name
-- Disable **Include all branches**
-- Click **Create repository**
-
-> [!IMPORTANT]
-> If you are working in pairs or groups, only **one person** should complete this step.
+![Book RAG web app](assets/screenshot.png)
 
 ---
 
-### 2. Add Collaborators (Pairs/Groups Only)
+## The Problem
 
-If working with teammates:
+A public library wants a reading companion on its website: readers ask about a book in their own words ("Why does the Tin Woodman want a heart?") and get a short answer they can **verify**.
 
-1. Open the repository on GitHub
-2. Go to **Settings → Collaborators**
-3. Add your teammates as collaborators
-4. Share the repository link with your team
+A plain LLM is a poor fit. It knows famous books only roughly, mixes up details, invents facts about lesser-known titles and never shows its sources. This project uses **retrieval-augmented generation (RAG)**: it first finds the relevant passages in the book, then lets the model answer **only from those passages**, with inline citations like `[1]` that link the answer to the text. When the book doesn't contain the answer, the model says so instead of guessing.
 
-Teammates should accept the invitation before continuing.
+## Features
 
----
+- **A library of eight books.** Chat with one book or search several (or all eight) at once. Passages are tagged with their book, so the model can compare them.
+- **Grounded, cited answers.** Every answer cites its numbered passages. Each passage shows its book, its position in the book ("62% in") and a relevance score.
+- **Follow-up questions.** The chat keeps a short history. A follow-up like *"and what about the Lion?"* is first rewritten into a standalone search query, and the app shows that query.
+- **Streaming responses** from `gpt-oss` models on Groq, with a choice of the 20B and 120B models.
+- **Token accounting** for each answer and for the session.
+- **Indexing on demand.** A book is embedded the first time someone selects it, with a progress bar, and stays cached after that.
+- **Two interfaces** on one core package: a Streamlit web app and a colourful terminal CLI.
 
-### 3. Clone the Repository
+## How It Works
 
-Copy the SSH URL from the **Code** button on GitHub, then run:
+```mermaid
+flowchart LR
+    subgraph Indexing["Indexing (once per book)"]
+        A[Gutenberg .txt] --> B[Strip licence,<br/>unwrap lines]
+        B --> C[Split into 700-char<br/>chunks, 100 overlap]
+        C --> D[Embed with<br/>all-MiniLM-L6-v2]
+        D --> E[(Chroma<br/>one collection,<br/>book as metadata)]
+    end
 
-```bash
-git clone <copied-ssh-url>
+    subgraph Chat["For each question"]
+        Q[Question + chat history] --> R[Condense into a<br/>standalone query]
+        R --> S[Similarity search<br/>filtered to selected books]
+        E --> S
+        S --> G[gpt-oss on Groq<br/>answers only from passages]
+        G --> O[Streamed answer<br/>with citations]
+    end
 ```
 
-The copied SSH URL will look like `git@github.com:<your-username>/<repo-name>.git`.
+1. **Clean.** A regex keeps only the text between Project Gutenberg's `*** START OF ...` / `*** END OF ...` markers. Hard-wrapped lines are joined back into paragraphs.
+2. **Chunk.** `RecursiveCharacterTextSplitter` splits paragraph-first into ~700-character chunks. Each chunk stores its `start_index` and its relative `position` in the book.
+3. **Embed and store.** The chunks of all books live in **one Chroma collection** with cosine distance. Chunk ids are deterministic (`<file>-<n>`), so indexing again overwrites instead of duplicating.
+4. **Retrieve.** A metadata filter (`source $in [...]`) limits the search to the books the reader selected.
+5. **Generate.** The model gets numbered passages with book titles and strict rules: cite, never use outside knowledge, and admit when the answer isn't there.
 
----
+## Engineering Decisions
 
-### 4. Move into the Project Folder and Install Dependencies
+| Decision | Why |
+|---|---|
+| **ONNX embeddings instead of PyTorch** | It is the same `all-MiniLM-L6-v2` model, running on ONNX Runtime (already a Chroma dependency) behind a small LangChain `Embeddings` adapter. This removes ~2 GB of PyTorch from the deployment, so the app starts fast on the free tier. |
+| **One collection plus a metadata filter** | Searching one book, three books or the whole library is the same query with a different filter. There is no collection per book to manage. |
+| **Incremental, crash-safe indexing** | A book is embedded only when it is first needed. Its first chunk is written last, so a book counts as indexed only when it is complete. A lock stops two visitors from embedding the same book at the same time. |
+| **Question condensing** | Retrieval needs a self-contained query, and "why did he do that?" retrieves nothing useful. A cheap low-effort LLM call rewrites follow-ups first. The first question skips this step. |
+| **Numbered, attributed passages** | Citations make answers checkable. Book names in the context let the model compare books without mixing them up. |
+| **Shared core, thin UIs** | `book_rag/` holds all the logic. The web app and the CLI are thin layers over it, and the core has unit tests. |
 
-This installs all dependencies, including LangChain, Chroma and sentence-transformers, and creates a virtual environment in `.venv/`. sentence-transformers installs PyTorch, a large package, so the first install takes a few minutes.
+## Tech Stack
+
+| Layer | Tools |
+|---|---|
+| Orchestration | LangChain (`langchain-core`, `langchain-text-splitters`) |
+| Vector store | Chroma (`langchain-chroma`) |
+| Embeddings | `all-MiniLM-L6-v2` on ONNX Runtime |
+| LLM | `openai/gpt-oss-20b` / `gpt-oss-120b` on Groq (`langchain-groq`) |
+| Web UI | Streamlit 1.67 with custom light and dark themes |
+| Tooling | uv, pytest, Ruff, GitHub Actions |
+
+## Project Structure
+
+```
+├── app.py                    # Streamlit web app
+├── rag_cli.py                # Terminal chat
+├── book_rag/
+│   ├── catalog.py            # The eight books: metadata, sample questions
+│   ├── ingest.py             # Cleaning and chunking
+│   ├── store.py              # ONNX embeddings, Chroma store, indexing, search
+│   └── chat.py               # Condensing, prompts, streaming, token usage
+├── tests/                    # Unit tests (no network or API key needed)
+├── data/                     # The eight books as Project Gutenberg distributes them
+├── 01_book_rag_project.ipynb # Step-by-step exploration notebook
+├── .streamlit/config.toml    # Theme
+└── requirements.txt          # Runtime dependencies for Streamlit Cloud
+```
+
+## Run Locally
+
+You need [uv](https://docs.astral.sh/uv/) and a free [Groq API key](https://console.groq.com/keys).
 
 ```bash
-cd <repo-name>
+git clone https://github.com/NicolaiTurcan/project-book-rag.git
+cd project-book-rag
 uv sync
+cp .env.example .env          # then paste your key after GROQ_API_KEY=
 ```
+
+**Web app:**
+
+```bash
+uv run streamlit run app.py
+```
+
+**Terminal:**
+
+```bash
+uv run python rag_cli.py                        # The Wonderful Wizard of Oz
+uv run python rag_cli.py --books oz sherlock    # several books
+uv run python rag_cli.py --books all -k 6       # the whole library, 6 passages per answer
+```
+
+Book slugs: `oz`, `sherlock`, `frankenstein`, `time-machine`, `pinocchio`, `tom-brown`, `penguins`, `climate`.
+
+The first question about a book embeds it (about 10 to 30 seconds per book). The vectors are saved in `chroma_db/` and reused after that.
+
+**Tests and lint:**
+
+```bash
+uv run pytest
+uv run ruff check .
+```
+
+**Notebook:** the exploration notebook uses `sentence-transformers` (PyTorch), which is kept out of the app's dependencies. Install it with `uv sync --group notebook`.
+
+## Deploy to Streamlit Community Cloud
+
+1. Push the repository to GitHub.
+2. On [share.streamlit.io](https://share.streamlit.io), click **Create app**, then choose this repository, the `main` branch and `app.py`.
+3. Under **Advanced settings**, choose Python **3.13**, set the custom subdomain to `project-book-rag`, and add the secret:
+   ```toml
+   GROQ_API_KEY = "gsk_..."
+   ```
+4. Click **Deploy**. Streamlit installs `requirements.txt`, and books are embedded on demand as visitors select them.
+
+Visitors can also paste their own Groq key under **Settings** in the sidebar, which helps when the shared key reaches Groq's free-tier rate limit.
+
+## The Books
+
+| | Book | Author | Year |
+|---|---|---|---|
+| 🌪️ | The Wonderful Wizard of Oz | L. Frank Baum | 1900 |
+| 🔍 | The Adventures of Sherlock Holmes | Arthur Conan Doyle | 1892 |
+| ⚡ | Frankenstein | Mary Shelley | 1818 |
+| ⏳ | The Time Machine | H. G. Wells | 1895 |
+| 🤥 | The Adventures of Pinocchio | Carlo Collodi | 1883 |
+| 🏉 | Tom Brown's School Days | Thomas Hughes | 1857 |
+| 🐧 | Antarctic Penguins | G. Murray Levick | 1914 |
+| 🌍 | Climate, Considered Especially in Relation to Man | Robert DeCourcy Ward | 1918 |
+
+All books come from [Project Gutenberg](https://www.gutenberg.org/) and are in the public domain in the United States. Sources are listed in [`data/README.md`](data/README.md).
+
+## Possible Next Steps
+
+- Hybrid search (BM25 + vectors) and a cross-encoder re-ranker for names and rare words
+- An evaluation set of question/answer pairs scored with RAGAS-style metrics
+- Letting readers upload their own Gutenberg book
+
+## References
+
+- Lewis et al. (2020), [Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks](https://arxiv.org/abs/2005.11401)
+- [LangChain: Build a semantic search engine](https://docs.langchain.com/oss/python/langchain/knowledge-base)
+- [Chroma integration in LangChain](https://docs.langchain.com/oss/python/integrations/vectorstores/chroma)
+- [Groq: supported models](https://console.groq.com/docs/models)
 
 ---
 
-### 5. Add Your Groq API Key
-
-The language model runs on [Groq](https://groq.com/), which needs an API key. Copy the example file first:
-
-```bash
-cp .env.example .env
-```
-
-Then open `.env` and paste a key after `GROQ_API_KEY=`. The notebook reads it with `load_dotenv()`. You can get the key in one of two ways:
-
-- **Reuse your key from the LLM Engineering notebooks.** If you created a Groq API key the day before, copy it from the `.env` file of that repository. One key works for any number of repositories.
-- **Create a new key.** Sign up or log in at [console.groq.com](https://console.groq.com/), open the [API Keys page](https://console.groq.com/keys), click **Create API Key**, give it a name and copy it. Groq shows the key only once.
-
-> [!CAUTION]
-> Never commit your `.env` file. It contains your personal API key, and anyone who can read the repository could use it. `.env` is listed in `.gitignore`, so Git ignores it as long as you do not add it by force.
-
----
-
-### 6. Open the Notebook
-
-> [!NOTE]
-> Make sure you open VS Code from the project root so it automatically detects the environment created by `uv sync`.
-
-Launch VS Code in the project root folder:
-
-```bash
-code .
-```
-
-Then open the notebook and select the Python environment created by `uv sync` as the kernel.
-
-## Run the Command-Line Tool
-
-When your RAG system works in the notebook, copy its code into [`rag_cli.py`](rag_cli.py) and complete the loop described in the comments. Then run it from the project root:
-
-```bash
-uv run python rag_cli.py
-```
-
-Type a question and press Enter: the tool prints the answer and the passage of the book it is based on. Type `quit` to exit.
-
-> [!TIP]
-> Build the vector store only when it is empty. Otherwise the tool embeds your book again every time it starts, and each start takes as long as the first one.
-
-## Data and Credits
-
-The books are part of the repository, in `data/` (3 MB). The embedding model `sentence-transformers/all-MiniLM-L6-v2` (90 MB) is downloaded from Hugging Face the first time you create the embeddings, and stored in `~/.cache/huggingface`. The Chroma vector store is saved in `chroma_db/`, which Git ignores, because you can rebuild it from the books at any time.
-
-- **Books**: eight books from [Project Gutenberg](https://www.gutenberg.org/), public domain in the United States. Their sources are listed in [`data/README.md`](data/README.md), and the [Project Gutenberg licence](https://www.gutenberg.org/policy/license.html) is at the end of every file.
-
-## References & Further Reading
-
-- [**LangChain: Build a semantic search engine**](https://docs.langchain.com/oss/python/langchain/knowledge-base): Loading documents, splitting them into chunks, embedding them and searching a vector store.
-- [**LangChain: Recursive text splitter**](https://docs.langchain.com/oss/python/integrations/splitters/recursive_text_splitter): How `RecursiveCharacterTextSplitter` splits text by paragraphs, lines and words.
-- [**LangChain: Chroma integration**](https://docs.langchain.com/oss/python/integrations/vectorstores/chroma): Creating a Chroma vector store, adding documents with ids and turning it into a retriever.
-- [**LangChain: ChatGroq**](https://docs.langchain.com/oss/python/integrations/chat/groq): Using models hosted on Groq in LangChain.
-- [**Groq: Supported models**](https://console.groq.com/docs/models): The models available on Groq, with their limits.
-- [**Sentence Transformers: Pretrained models**](https://www.sbert.net/docs/sentence_transformer/pretrained_models.html): Other embedding models to try, with their speed and quality.
-- [**Lewis et al. (2020), Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks**](https://arxiv.org/abs/2005.11401): The paper that introduced RAG.
+Built by [Nicolai Turcan](https://github.com/NicolaiTurcan) as part of the *Agentic ML Engineering* program.
