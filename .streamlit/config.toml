@@ -1,0 +1,32 @@
+[server]
+headless = true
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+headingFont = "Fraunces:https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap"
+baseRadius = "12px"
+buttonRadius = "999px"
+showSidebarBorder = true
+
+[theme.light]
+primaryColor = "#6D5DFC"
+backgroundColor = "#FBFAF7"
+secondaryBackgroundColor = "#F2EFE9"
+textColor = "#1F1D1A"
+borderColor = "#E4DFD6"
+
+[theme.light.sidebar]
+backgroundColor = "#F5F2EC"
+
+[theme.dark]
+primaryColor = "#8B7CFF"
+backgroundColor = "#0F1117"
+secondaryBackgroundColor = "#1A1D27"
+textColor = "#E8E6F0"
+borderColor = "#2A2E3B"
+
+[theme.dark.sidebar]
+backgroundColor = "#141720"
