@@ -1,160 +1,79 @@
-# Book RAG Project
+# Book Q&A — Retrieval-Augmented Generation (RAG)
 
-A one-day project with eight books from Project Gutenberg. Every group builds a retrieval-augmented generation (RAG) system for one book with LangChain: clean the text, split it into chunks, store their embeddings in Chroma, and answer questions with `gpt-oss-20b` on Groq, showing the passages of the book that each answer is based on.
+Ask questions about a full-length book and get answers that come **only from the book itself**.
+Each answer shows the passages it is based on. If the passages don't contain the answer, the
+assistant says so instead of making something up.
 
-## Learning Objectives
+The book is *The Adventures of Pinocchio* by Carlo Collodi, from Project Gutenberg.
 
-By the end of this project, you should be able to:
+> Built during the AI & ML Engineering Bootcamp by neue fische × SPICED.
 
-- Clean a raw Project Gutenberg book with regular expressions, and split it into chunks that keep their position in the book.
-- Store the embeddings of the chunks in a Chroma vector store, and retrieve the passages that are closest to a question.
-- Build a RAG chain with the LangChain Expression Language that answers questions with a language model on Groq, only from the retrieved passages, and returns the passages it used.
+![Project workflow](assets/book_rag_project_workflow.png)
 
-## Learning Path
+## How it works
 
-| File | Description |
-|---|---|
-| [**01 - Book RAG Project**](01_book_rag_project.ipynb) | The project: the business problem, the description of the eight books and the task in seven steps. |
-| [**Command-Line Tool**](rag_cli.py) | The last step: turn your RAG system into a tool that answers questions about your book in the terminal. |
+1. **Clean.** Regular expressions strip the Project Gutenberg licence header and footer and normalise
+   the paragraphs (213k characters of clean text).
+2. **Chunk.** `RecursiveCharacterTextSplitter` (1,000 characters, 150 overlap) produces **263 chunks**.
+   Each chunk keeps its `start_index`, its position in the book.
+3. **Embed & store.** Chunks are embedded locally with `sentence-transformers/all-MiniLM-L6-v2` and
+   stored in a persistent **Chroma** vector store. They are embedded only once and reused on later runs.
+4. **Retrieve.** The 4 chunks closest to the question by embedding similarity.
+5. **Generate.** A LangChain Expression Language chain (`prompt | llm | parser`) sends the passages
+   to **`openai/gpt-oss-20b` on Groq** (temperature 0). The prompt only allows answers from the
+   given passages.
 
-### Additional Folders and Files
+Real answers from the notebook:
 
-| File / Folder | Description |
-|---|---|
-| [**Assets**](assets/) | The diagram of the project's steps shown in the notebook, with its Mermaid source in `assets/diagrams/`. |
-| [**Data**](data/) | The eight books as plain text files, exactly as Project Gutenberg distributes them, with a list of their sources in `data/README.md`. |
-| [**.env.example**](.env.example) | The template for your `.env` file with the Groq API key. |
-| [**pyproject.toml**](pyproject.toml) | Project configuration and dependencies. |
-| [**uv.lock**](uv.lock) | Dependency lock file. |
+```
+QUESTION: Why is the carpenter called Mastro Cherry?
+ANSWER:   The carpenter is called Mastro Cherry because his nose was so round, red,
+          and shiny that it resembled a ripe cherry.
+PASSAGES (start_index): [716, 3223, 4737, 0]
 
-## Books and Groups
+QUESTION: What did Geppetto sell to buy Pinocchio an A-B-C book?
+ANSWER:   Geppetto sold his coat to buy Pinocchio an A-B-C book.
+PASSAGES (start_index): [29159, 28160, 40949, 26490]
 
-Every group works on one book: find your group number in the table below.
-
-| Group | Book | File |
-|---|---|---|
-| Group 1 | The Adventures of Pinocchio | `adventures_of_pinocchio_collodi.txt` |
-| Group 2 | The Adventures of Sherlock Holmes | `adventures_of_sherlock_holmes_doyle.txt` |
-| Group 3 | Antarctic Penguins | `antarctic_penguins_levick.txt` |
-| Group 4 | Climate, Considered Especially in Relation to Man | `climate_in_relation_to_man_ward.txt` |
-| Group 5 | Frankenstein | `frankenstein_shelley.txt` |
-| Group 6 | The Time Machine | `the_time_machine_wells.txt` |
-| Group 7 | Tom Brown's School Days | `tom_browns_school_days_hughes.txt` |
-| Group 8 | The Wonderful Wizard of Oz | `wonderful_wizard_of_oz_baum.txt` |
-
-## Setup
-
-> [!NOTE]
-> Throughout these steps, text in angle brackets like `<repo-name>` is a **placeholder**. Replace it, including the `< >` brackets, with your own value. For example, `cd <repo-name>` becomes `cd my-book-rag-project`.
-
-### 1. Create the Repository from the Template
-
-Click **Use this template** on GitHub.
-
-When creating the repository:
-
-- Set yourself as the **Owner**
-- Choose a repository name
-- Disable **Include all branches**
-- Click **Create repository**
-
-> [!IMPORTANT]
-> If you are working in pairs or groups, only **one person** should complete this step.
-
----
-
-### 2. Add Collaborators (Pairs/Groups Only)
-
-If working with teammates:
-
-1. Open the repository on GitHub
-2. Go to **Settings → Collaborators**
-3. Add your teammates as collaborators
-4. Share the repository link with your team
-
-Teammates should accept the invitation before continuing.
-
----
-
-### 3. Clone the Repository
-
-Copy the SSH URL from the **Code** button on GitHub, then run:
-
-```bash
-git clone <copied-ssh-url>
+QUESTION: What kind of car does Geppetto drive?
+ANSWER:   I cannot find the answer in the provided passages of the book.
 ```
 
-The copied SSH URL will look like `git@github.com:<your-username>/<repo-name>.git`.
+## Tech stack
 
----
+Python 3.13 · LangChain (LCEL) · Chroma · Hugging Face sentence-transformers · Groq API ·
+regex · colorama · uv
 
-### 4. Move into the Project Folder and Install Dependencies
+## Project structure
 
-This installs all dependencies, including LangChain, Chroma and sentence-transformers, and creates a virtual environment in `.venv/`. sentence-transformers installs PyTorch, a large package, so the first install takes a few minutes.
+```
+├── 01_book_rag_project.ipynb   # step-by-step build: clean → chunk → embed → retrieve → generate
+├── rag_cli.py                  # the finished RAG system as an interactive terminal app
+├── data/                       # Project Gutenberg books as plain text
+├── assets/                     # workflow diagram (+ Mermaid source)
+├── pyproject.toml / uv.lock    # dependencies
+```
+
+## Getting started
+
+Requirements: [uv](https://docs.astral.sh/uv/) and a free [Groq API key](https://console.groq.com/keys).
 
 ```bash
-cd <repo-name>
+git clone https://github.com/NicolaiTurcan/project-book-rag.git
+cd project-book-rag
 uv sync
+cp .env.example .env          # then put your key into .env
 ```
 
----
-
-### 5. Add Your Groq API Key
-
-The language model runs on [Groq](https://groq.com/), which needs an API key. Copy the example file first:
-
-```bash
-cp .env.example .env
-```
-
-Then open `.env` and paste a key after `GROQ_API_KEY=`. The notebook reads it with `load_dotenv()`. You can get the key in one of two ways:
-
-- **Reuse your key from the LLM Engineering notebooks.** If you created a Groq API key the day before, copy it from the `.env` file of that repository. One key works for any number of repositories.
-- **Create a new key.** Sign up or log in at [console.groq.com](https://console.groq.com/), open the [API Keys page](https://console.groq.com/keys), click **Create API Key**, give it a name and copy it. Groq shows the key only once.
-
-> [!CAUTION]
-> Never commit your `.env` file. It contains your personal API key, and anyone who can read the repository could use it. `.env` is listed in `.gitignore`, so Git ignores it as long as you do not add it by force.
-
----
-
-### 6. Open the Notebook
-
-> [!NOTE]
-> Make sure you open VS Code from the project root so it automatically detects the environment created by `uv sync`.
-
-Launch VS Code in the project root folder:
-
-```bash
-code .
-```
-
-Then open the notebook and select the Python environment created by `uv sync` as the kernel.
-
-## Run the Command-Line Tool
-
-When your RAG system works in the notebook, copy its code into [`rag_cli.py`](rag_cli.py) and complete the loop described in the comments. Then run it from the project root:
+### Ask questions in the terminal
 
 ```bash
 uv run python rag_cli.py
 ```
 
-Type a question and press Enter: the tool prints the answer and the passage of the book it is based on. Type `quit` to exit.
+On the first run the book is embedded and saved to `chroma_db/` (takes a minute). Later runs start
+right away. Type `quit` to exit.
 
-> [!TIP]
-> Build the vector store only when it is empty. Otherwise the tool embeds your book again every time it starts, and each start takes as long as the first one.
+### Explore the notebook
 
-## Data and Credits
-
-The books are part of the repository, in `data/` (3 MB). The embedding model `sentence-transformers/all-MiniLM-L6-v2` (90 MB) is downloaded from Hugging Face the first time you create the embeddings, and stored in `~/.cache/huggingface`. The Chroma vector store is saved in `chroma_db/`, which Git ignores, because you can rebuild it from the books at any time.
-
-- **Books**: eight books from [Project Gutenberg](https://www.gutenberg.org/), public domain in the United States. Their sources are listed in [`data/README.md`](data/README.md), and the [Project Gutenberg licence](https://www.gutenberg.org/policy/license.html) is at the end of every file.
-
-## References & Further Reading
-
-- [**LangChain: Build a semantic search engine**](https://docs.langchain.com/oss/python/langchain/knowledge-base): Loading documents, splitting them into chunks, embedding them and searching a vector store.
-- [**LangChain: Recursive text splitter**](https://docs.langchain.com/oss/python/integrations/splitters/recursive_text_splitter): How `RecursiveCharacterTextSplitter` splits text by paragraphs, lines and words.
-- [**LangChain: Chroma integration**](https://docs.langchain.com/oss/python/integrations/vectorstores/chroma): Creating a Chroma vector store, adding documents with ids and turning it into a retriever.
-- [**LangChain: ChatGroq**](https://docs.langchain.com/oss/python/integrations/chat/groq): Using models hosted on Groq in LangChain.
-- [**Groq: Supported models**](https://console.groq.com/docs/models): The models available on Groq, with their limits.
-- [**Sentence Transformers: Pretrained models**](https://www.sbert.net/docs/sentence_transformer/pretrained_models.html): Other embedding models to try, with their speed and quality.
-- [**Lewis et al. (2020), Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks**](https://arxiv.org/abs/2005.11401): The paper that introduced RAG.
+Open `01_book_rag_project.ipynb` in VS Code (or Jupyter), select the `.venv` kernel and run all cells.
